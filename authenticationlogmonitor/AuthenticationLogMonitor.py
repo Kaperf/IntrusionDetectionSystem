@@ -2,7 +2,9 @@ from authenticationlogmonitor.LoginEvent import LoginEvent
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-import time
+from threading import Event
+import os
+
 class AuthenticationLogMonitor:
 
     ACCEPTED_LOGIN_STATUS = (
@@ -26,7 +28,10 @@ class AuthenticationLogMonitor:
         self.event_callback = event_callback   
 
         self.current_position = 0
+        self.file_identity = None
+
         self.running = False
+        self.stop_event = Event()
 
     def start(self):
         if self.running:
@@ -38,19 +43,24 @@ class AuthenticationLogMonitor:
         if not self.log_source.is_file():
             raise ValueError(f"Log source is not a file: {self.log_source}")
         #Making whole monitor running also making sure that it is starting from the last position: not ot analyze everything from beginning
+        self.stop_event.clear()
         self.running = True
-        self.move_to_end()
-        while self.running:
-            new_entries = self.read_new_entries()
-            for raw_entry in new_entries:
-                parsed_data = self.parse_new_entry(raw_entry= raw_entry)
-                if parsed_data is None:
-                    continue
-                self.event_callback(parsed_data)
-            time.sleep(0.5)
+
+        try:    
+            self.move_to_end()
+            while not self.stop_event.is_set():
+                new_entries = self.read_new_entries()
+                for raw_entry in new_entries:
+                    parsed_data = self.parse_new_entry(raw_entry= raw_entry)
+                    if parsed_data is None:
+                        continue
+                    self.event_callback(parsed_data)
+                self.stop_event.wait(0.5)
+        finally:
+            self.running = False
     
     def stop(self) -> None:
-            self.running = False
+            self.stop_event.set()
         
     #Method getting one line and getting all of information from it
     def parse_new_entry(self, raw_entry : str) -> LoginEvent | None:
@@ -89,12 +99,8 @@ class AuthenticationLogMonitor:
         except(ValueError, IndexError):
             return None
         #extracting timestamp and converting it to float
-        try:
-            current_year = datetime.now().year
-            date_sting = f"{current_year} {parts[0]} {parts[1]} {parts[2]}"
-            parsed_time = datetime.strptime(date_sting, "%Y %b %d %H:%M:%S")
-            timestamp = parsed_time.timestamp()
-        except(ValueError,IndexError):
+        timestamp = self.parse_timestamp(parts)
+        if timestamp is None:
             return None
         #Extracting authentication method:
         if "password" in raw_entry_lower:
@@ -103,21 +109,67 @@ class AuthenticationLogMonitor:
             authentication = "publickey"
         else:
             authentication = None
-        #For now making destination_ip None in future to make
-        destination_ip = None
-        return LoginEvent(timestamp=timestamp, source_ip= source_ip, service= service, username= username, destination_ip= destination_ip, authentication= authentication, raw_message= raw_entry, success= success)
+        return LoginEvent(timestamp=timestamp, source_ip= source_ip, service= service, username= username, destination_ip= None, authentication= authentication, raw_message= raw_entry, success= success)
+
+    def parse_timestamp(self, parts: list[str]) -> float | None:
+        try:
+            #ISO timestamp
+            parsed_time = datetime.fromisoformat(parts[0])
+            return parsed_time.timestamp()
+        except (ValueError, IndexError):
+            pass
+        
+        try:
+            #Traditional syslog timestamp
+            current_year = datetime.now().year
+            date_string = (
+                f"{current_year} "
+                f"{parts[0]} {parts[1]} {parts[2]}"
+            )
+            parsed_time = datetime.strptime(date_string, "%Y %b %d %H:%M:%S")
+            return parsed_time.timestamp()
+        except(ValueError, IndexError):
+            return None
 
     #Reading new diares beginning from the last save
+    #Because of the log rotating we have to make a few if for checking if the file was replaced form last checking e.g the time has ended for its rotation
+    #or the file was cut( in the same manner as above due to its time of rotation)
     def read_new_entries(self) -> list[str]:
+        entries = []
+        try:
+            with self.log_source.open("rb") as file:
+                file_stat = os.fstat(file.fileno())
+                #st_dev - id of device, st_ino - numer of inode
+                current_identity = file_stat.st_dev, file_stat.st_ino
+                #Checking if the file was replaced:
+                if current_identity != self.file_identity:
+                    self.current_position = 0
+                    self.file_identity = current_identity
+                #Checking if the file was cut
+                if file_stat.st_size < self.current_position:
+                    self.current_position = 0
+                file.seek(self.current_position)
 
-        with self.log_source.open(mode="r",encoding="utf-8",errors="ignore") as file:
-            file.seek(self.current_position)
-            new_entries = file.readlines()
-            self.current_position = file.tell()
+                while True:
+                    line_position = file.tell()
+                    line = file.readline()
 
-        return new_entries
+                    if not line:
+                        break
+                    #Wait for a complete log entry
+                    if not line.endswith(b"\n"):
+                        file.seek(line_position)
+                        break
+                    entries.append(line.decode("utf-8", errors = "replace"))
+                self.current_position = file.tell()
+        except FileNotFoundError:
+            #File can temporarily disappear during rotation
+            return []
+        return entries
     #System making sure that it is only reading new events that are happening
     def move_to_end(self):
-        with self.log_source.open(mode = "r", encoding= "utf-8", errors= "ignore") as file:
+        with self.log_source.open("rb") as file:
+            file_stat = os.fstat(file.fileno())
+            self.file_identity = file_stat.st_dev, file_stat.st_ino
             file.seek(0,2)
             self.current_position = file.tell()

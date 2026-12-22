@@ -5,13 +5,14 @@ class Alert:
         "BRUTE_FORCE",
         "TRAFFIC_SPIKE",
         "ML_ANOMALY",
-        "POSSIBLE_BRUTE_FORCE")
+        "POSSIBLE_BRUTE_FORCE",
+        "PASSWORD_SPRAYING")
     def __init__(self,
         timestamp : float,
         alert_type : str,
         severity : str,
-        source_ip : str,
-        destination_ip : str,
+        source_ip : str | None,
+        destination_ip : str | None,
         description : dict, 
         evidence : str,
         whois_information : dict | None):

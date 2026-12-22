@@ -23,7 +23,7 @@ class SlidingWindow:
         #Emptying every event taht is older than the current one with window duration
         while( self.events and self.events[0].timestamp < minimum_timestamp):
             self.events.popleft()
-    def get_events(self) -> list[NetworkEvent]:
+    def get_events(self) -> deque[NetworkEvent]:
         return self.events
     def count_events(self) -> int:
         return len(self.events)

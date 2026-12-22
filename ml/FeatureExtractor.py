@@ -12,25 +12,19 @@ class FeatureExtractor:
     #implemented both a login and network event to let the machine learn
     #Their structure is mostly identical to trafficspikedetector
     #but rather than implementing deque here a file of .csv will take its place 
-    def add_network_event(self, event : NetworkEvent) ->  list[FeatureSample]:
-        if self.current_sample is None:
-            self.start_new_sample(event.timestamp)
-            self.current_sample.add_event(event=event)
-            return []
-
-        finished_samples = self.advance_to_timestamp(event.timestamp)    
+    #Change is that Engine will be sending data's not specifically in chronological order so we are sending observed_at to make order out of it
+    def add_network_event(self, event : NetworkEvent, observed_at : float | None = None) ->  list[FeatureSample]:
+        timestamp = event.timestamp if observed_at is None else observed_at
+        
+        finished_samples = self.tick(timestamp=timestamp)    
         self.current_sample.add_event(event=event)
         return finished_samples
 
     #Same as above: does sample exists? -> is sample actually finished in time? ->
-    def add_login_event(self, login : LoginEvent) -> list[FeatureSample]:
-        if self.current_sample is None:
-            self.start_new_sample(login.timestamp)
-            if not login.is_success():
-                self.current_sample.add_failed_login()
-            return []
+    def add_login_event(self, login : LoginEvent, observed_at : float | None = None) -> list[FeatureSample]:
+        timestamp = login.timestamp if observed_at is None else observed_at
 
-        finished_samples = self.advance_to_timestamp(login.timestamp)
+        finished_samples = self.tick(timestamp=timestamp)
         if not login.is_success():
             self.current_sample.add_failed_login()
 
@@ -40,7 +34,6 @@ class FeatureExtractor:
     #So rather than giving one at a time we are returning full list
     #to preserve for example situation where something is happening in 300->305  and 320->320
     #but in the middle is nothing happening
-    
     def advance_to_timestamp(self, timestamp : float) -> list[FeatureSample]:
         finished_samples = []
 
@@ -67,3 +60,8 @@ class FeatureExtractor:
         self.current_sample_start = None
         return finished_sample
         
+    def tick(self, timestamp: float) -> list[FeatureSample]:
+        if self.current_sample is None:
+            self.start_new_sample(timestamp)
+            return []
+        return self.advance_to_timestamp(timestamp)

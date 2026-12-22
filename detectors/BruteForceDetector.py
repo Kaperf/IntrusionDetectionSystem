@@ -3,7 +3,7 @@ from models.Alert import Alert
 from stats.SlidingWindows import SlidingWindow
 from stats.TrafficStats import TrafficStats
 from models.NetworkEvent import NetworkEvent
-from authenticationlogmonitor import LoginEvent
+from authenticationlogmonitor.LoginEvent import LoginEvent
 from collections import deque
 
 class BruteForceDetector(BaseDetector):

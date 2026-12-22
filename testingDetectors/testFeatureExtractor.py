@@ -51,6 +51,15 @@ ending_logins = [
     create_login(timestamp=323.5, source_ip="192.168.10.1", destination_ip="1.1.1.1",  service="ssh", username="root", authentication="password", raw_message=" ", success=False),
 ]
 
+#TO test the changes of adding observed_at
+def test():
+    extractor = FeatureExtractor(sample_interval=5.0)
+    extractor.tick(100.0)
+    finished_samples = extractor.tick(115.0)
+    print("Finished samples: ", len(finished_samples))
+    for sample in finished_samples:
+        print(sample.start_timestamp, sample.end_timestamp, sample.create_feature_vector())
+
 
 def main():
     ending_event1 =     create_event(timestamp=306, source_ip="192.168.10.1", destination_ip="1.1.1.1", destination_port=3000)
@@ -96,5 +105,8 @@ def main():
     for sample in finished_samples:
         print(sample.create_feature_vector())
     
+    
+    
 if __name__ == "__main__":
-    main()
+    # main()
+    test()

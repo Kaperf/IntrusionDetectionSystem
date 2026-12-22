@@ -18,7 +18,7 @@ class PacketParser:
             if ports is None:
                 return None
             #ASsigning values
-            flags = extract_tcp_flags(raw_packet,protocol)            
+            flags = PacketParser.extract_tcp_flags(raw_packet,protocol)            
             source_ip, destination_ip = ip_addresses
             source_port, destination_port = ports
             return NetworkEvent(timestamp=float(raw_packet.sniff_timestamp),
@@ -65,14 +65,15 @@ class PacketParser:
             "flags_syn" : "syn",
             "flags_ack" : "ack",
             "flags_fin" : "fin",
-            "flag_reset" : "rst",
-            "flag_push" : "psh",
+            "flags_reset" : "rst",
+            "flags_push" : "psh",
             "flags_urg" : "urg"
         } 
         #Take the pole name from pyshark -> check its value -> if 1 add it to a list
         for field_name, flag_name in flag_fields.items():
             field_value =   getattr(raw_packet.tcp, field_name, "0")
-            if str(field_value) == "1":
+            #Tshark actually represents a syn packet as a TRUE rathter than 1
+            if str(field_value).strip().lower() in ("1","true"):
                 flags.append(flag_name)
         
         if not flags:
